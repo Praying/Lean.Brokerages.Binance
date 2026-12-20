@@ -57,6 +57,8 @@ namespace QuantConnect.Brokerages.Binance
             { ApiUrlKeyName, Config.Get(ApiUrlKeyName, "https://dapi.binance.com")},
             // paper trading available using wss://dstream.binancefuture.com/ws
             { WebSocketUrlKeyName, Config.Get(WebSocketUrlKeyName, "wss://dstream.binance.com/ws")},
+            // OneWay or Hedge, the account is left alone when not set
+            { BinanceFuturesBrokerageFactory.PositionModeKeyName, Config.Get(BinanceFuturesBrokerageFactory.PositionModeKeyName) },
         };
 
         /// <summary>

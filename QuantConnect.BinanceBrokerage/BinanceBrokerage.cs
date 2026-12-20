@@ -88,6 +88,26 @@ namespace QuantConnect.Brokerages.Binance
         }
 
         protected BinanceBaseRestApiClient ApiClient => _apiClientLazy?.Value;
+
+        /// <summary>
+        /// The algorithm the brokerage trades for, null when it only streams market data.
+        /// </summary>
+        private protected IAlgorithm Algorithm => _algorithm;
+
+        /// <summary>
+        /// The exchange account settings the brokerage applies for the algorithm, null for accounts that have none.
+        /// </summary>
+        private protected virtual BinanceFuturesAccountSettings AccountSettings => null;
+
+        /// <summary>
+        /// Applies the settings the deployment requested through the brokerage data to the exchange account. Accounts without settings are left alone.
+        /// </summary>
+        /// <param name="apiClient">The client of the account, which was just created. It is passed in, because <see cref="ApiClient"/> cannot be read while the client is being created.</param>
+        /// <param name="brokerageData">The brokerage data of the live job</param>
+        private protected virtual void ApplyBrokerageData(BinanceBaseRestApiClient apiClient, IReadOnlyDictionary<string, string> brokerageData)
+        {
+        }
+
         protected string MarketName { get; set; }
 
         /// <summary>
@@ -356,6 +376,8 @@ namespace QuantConnect.Brokerages.Binance
                 OnMessage(new BrokerageMessageEvent(BrokerageMessageType.Warning, -1, $"Symbol is not supported {order.Symbol}"));
                 return false;
             }
+            ApplySymbolSettings(order.Symbol);
+
             var submitted = false;
 
             if (order.Contingency != null)
@@ -379,6 +401,21 @@ namespace QuantConnect.Brokerages.Binance
             });
 
             return submitted;
+        }
+
+        /// <summary>
+        /// Applies the settings the algorithm chose for the symbol to the exchange account.
+        /// </summary>
+        /// <param name="symbol">The symbol that is about to be subscribed or traded</param>
+        private void ApplySymbolSettings(Symbol symbol)
+        {
+            // a brokerage that only streams market data has no account to configure
+            if (_apiClientLazy == null)
+            {
+                return;
+            }
+
+            AccountSettings?.ApplyLeverage(symbol);
         }
 
         /// <summary>
@@ -548,6 +585,8 @@ namespace QuantConnect.Brokerages.Binance
                 return null;
             }
 
+            ApplySymbolSettings(dataConfig.Symbol);
+
             var enumerator = _aggregator.Add(dataConfig, newDataAvailableHandler);
             if (SubscriptionManagers.TryGetValue(dataConfig.TickType, out var subscriptionManager))
             {
@@ -683,6 +722,8 @@ namespace QuantConnect.Brokerages.Binance
                     apiClient.OrderSubmit += (s, e) => OnOrderSubmit(e);
                     apiClient.OrderStatusChanged += (s, e) => OnOrderEvent(e);
                     apiClient.Message += (s, e) => OnMessage(e);
+
+                    ApplyBrokerageData(apiClient, _job?.BrokerageData);
 
                     // once we know the api endpoint we can subscribe to user data stream
                     if (_connectionMode != BinanceConnectionMode.WsApiSignature)
