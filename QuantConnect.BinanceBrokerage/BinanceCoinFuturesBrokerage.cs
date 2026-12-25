@@ -20,6 +20,9 @@ using QuantConnect.Securities;
 using QuantConnect.Interfaces;
 using QuantConnect.Configuration;
 using QuantConnect.Brokerages.Binance.Constants;
+using QuantConnect.Brokerages.Binance.Enums;
+using System.Collections.Generic;
+using System.Threading;
 
 namespace QuantConnect.Brokerages.Binance
 {
@@ -109,5 +112,36 @@ namespace QuantConnect.Brokerages.Binance
         {
             return SecurityType.CryptoFuture;
         }
+
+        private BinanceFuturesAccountSettings _accountSettings;
+
+        private protected override BinanceFuturesAccountSettings AccountSettings =>
+            GetOrCreateAccountSettings((BinanceFuturesRestApiClient)ApiClient);
+
+        private protected override void ApplyBrokerageData(BinanceBaseRestApiClient apiClient, IReadOnlyDictionary<string, string> brokerageData) =>
+            GetOrCreateAccountSettings((BinanceFuturesRestApiClient)apiClient).ApplyPositionMode(brokerageData);
+
+        /// <summary>
+        /// Creates the settings of the account the client talks to, or returns the settings created before.
+        /// </summary>
+        private BinanceFuturesAccountSettings GetOrCreateAccountSettings(BinanceFuturesRestApiClient apiClient)
+        {
+            return LazyInitializer.EnsureInitialized(ref _accountSettings, () => new BinanceFuturesAccountSettings(apiClient, Algorithm));
+        }
+
+        /// <summary>
+        /// Changes the initial leverage of the symbol on the exchange.
+        /// </summary>
+        /// <param name="symbol">The Lean symbol</param>
+        /// <param name="leverage">The leverage factor, a whole number of at least 1</param>
+        /// <returns>True if the exchange accepted the leverage, false if it refused it</returns>
+        public bool SetLeverage(Symbol symbol, int leverage) => AccountSettings.SetLeverage(symbol, leverage);
+
+        /// <summary>
+        /// Changes the position mode of the futures account.
+        /// </summary>
+        /// <param name="positionMode">The position mode to set</param>
+        /// <returns>True if the account has the position mode after the call, false if the exchange did not answer or refused the change</returns>
+        public bool SetPositionMode(BinancePositionMode positionMode) => AccountSettings.SetPositionMode(positionMode);
     }
 }

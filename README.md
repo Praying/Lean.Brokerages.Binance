@@ -184,6 +184,37 @@ Binance allows up to 3x leverage for margin accounts, but Binance US doesn't cur
 
 Regulation T margin rules apply. When the amount of margin remaining in your portfolio drops below 5% of the total portfolio value, you receive a [warning](https://www.quantconnect.com/docs/v2/writing-algorithms/reality-modeling/margin-calls#08-Monitor-Margin-Call-Events). When the amount of margin remaining in your portfolio drops to zero or goes negative, the portfolio sorts the generated margin call orders by their unrealized profit and executes each order synchronously until your portfolio is within the margin requirements.
 
+#### Futures Leverage and Position Mode
+
+In live trading, a strategy sets the leverage of a Binance futures symbol in `Initialize` with `Securities[symbol].SetLeverage(x)` or the `leverage` argument of `AddCryptoFuture(..., leverage: x)`.
+The brokerage sets that leverage on the exchange when the symbol is subscribed, and again when the leverage changes before an order.
+A symbol left at the default leverage of the brokerage model is not sent to the exchange.
+
+A strategy sets the position mode of the account in `Initialize` with the `SetPositionMode` extension method:
+
+```csharp
+using QuantConnect.Brokerages.Binance;
+using QuantConnect.Brokerages.Binance.Enums;
+
+// In Initialize
+SetPositionMode(BinancePositionMode.Hedge);
+```
+
+```python
+from QuantConnect.Brokerages.Binance import BinanceFuturesAlgorithmExtensions
+from QuantConnect.Brokerages.Binance.Enums import BinancePositionMode
+
+# In Initialize
+BinanceFuturesAlgorithmExtensions.SetPositionMode(self, BinancePositionMode.HEDGE)
+```
+
+As a fallback, the deployment can set the brokerage data key `binance-futures-position-mode` to `OneWay` or `Hedge`.
+When both the strategy and the brokerage data set a position mode, the strategy request takes precedence.
+The brokerage applies the position mode once when the live deployment starts, after `Initialize`, and leaves the account alone when neither sets it.
+The deployment fails when the exchange refuses the mode or when the brokerage data value is unknown.
+
+The brokerage does not send a position side with orders, so the exchange rejects orders in hedge mode.
+
 ### Slippage
 
 Orders through Binance and Binance US do not experience slippage in backtests. In live trading, your orders may experience slippage.

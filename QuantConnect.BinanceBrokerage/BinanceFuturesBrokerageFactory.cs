@@ -30,6 +30,7 @@ namespace QuantConnect.Brokerages.Binance
     {
         public static readonly string ApiUrlKeyName = "binance-fapi-url";
         public static readonly string WebSocketUrlKeyName = "binance-fwebsocket-url";
+        public static readonly string PositionModeKeyName = "binance-futures-position-mode";
         private const string LiveHost = "fstream.binance.com";
         private const string PaperHost = "fstream.binancefuture.com";
 
@@ -59,6 +60,8 @@ namespace QuantConnect.Brokerages.Binance
             { ApiUrlKeyName, Config.Get(ApiUrlKeyName, "https://fapi.binance.com")},
             // paper trading available using wss://fstream.binancefuture.com/private/ws
             { WebSocketUrlKeyName, Config.Get(WebSocketUrlKeyName, $"wss://{LiveHost}/ws")},
+            // OneWay or Hedge, the account is left alone when not set
+            { BinanceFuturesBrokerageFactory.PositionModeKeyName, Config.Get(BinanceFuturesBrokerageFactory.PositionModeKeyName) },
         };
 
         /// <summary>

@@ -14,8 +14,10 @@
 */
 
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using QuantConnect.Securities;
 using QuantConnect.Brokerages.Binance.Converters;
+using QuantConnect.Brokerages.Binance.Enums;
 using System.Collections.Generic;
 using QuantConnect.Brokerages.Binance.Messages;
 using RestSharp;
@@ -110,6 +112,135 @@ namespace QuantConnect.Brokerages.Binance
         public override IEnumerable<Messages.OpenOrder> GetOpenOrders()
         {
             return base.GetOpenOrders().Concat(GetOpenOrders(AlgoOrderEndpoints.OpenOrders));
+        }
+
+        /// <summary>
+        /// Changes the initial leverage of the symbol on the exchange.
+        /// </summary>
+        /// <param name="symbol">The Lean symbol</param>
+        /// <param name="leverage">The leverage factor, a whole number of at least 1</param>
+        /// <returns>True if the exchange accepted the leverage, false if it refused it. A refusal is reported through <see cref="Message"/> as an error.</returns>
+        public bool SetLeverage(Symbol symbol, int leverage)
+        {
+            if (leverage < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(leverage), leverage, $"BinanceBrokerage.{nameof(SetLeverage)}: The leverage has to be at least 1.");
+            }
+
+            return PostAccountSetting("leverage", new Dictionary<string, object>
+            {
+                { "symbol", SymbolMapper.GetBrokerageSymbol(symbol) },
+                { "leverage", leverage }
+            });
+        }
+
+        /// <summary>
+        /// Changes the position mode of the account.
+        /// </summary>
+        /// <param name="positionMode">The position mode to set</param>
+        /// <returns>True if the exchange accepted the position mode, false if it refused it. A refusal is reported through <see cref="Message"/> as an error.</returns>
+        public bool SetPositionMode(BinancePositionMode positionMode)
+        {
+            // the exchange reads the parameter as lowercase words, a C# bool would be sent as True or False
+            var dualSidePosition = positionMode switch
+            {
+                BinancePositionMode.Hedge => "true",
+                BinancePositionMode.OneWay => "false",
+                _ => throw new ArgumentOutOfRangeException(nameof(positionMode), positionMode,
+                    $"BinanceBrokerage.{nameof(SetPositionMode)}: The position mode has to be OneWay or Hedge.")
+            };
+
+            return PostAccountSetting("positionSide/dual", new Dictionary<string, object>
+            {
+                { "dualSidePosition", dualSidePosition }
+            });
+        }
+
+        /// <summary>
+        /// Gets the position mode of the account.
+        /// </summary>
+        /// <returns>The position mode, or null when the exchange did not answer. A failure is reported through <see cref="Message"/> as an error.</returns>
+        public BinancePositionMode? GetPositionMode()
+        {
+            var request = new RestRequest($"{ApiPrefix}/positionSide/dual", Method.GET);
+
+            var response = ExecuteRestRequestWithSignature(request);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                OnMessage(CreateRequestFailedMessage("positionSide/dual", response));
+                return null;
+            }
+
+            var positionMode = TryParsePositionMode(response.Content);
+            if (positionMode != null)
+            {
+                return positionMode;
+            }
+
+            OnMessage(new BrokerageMessageEvent(BrokerageMessageType.Error, (int)response.StatusCode,
+                $"BinanceBrokerage.positionSide/dual: the response does not contain a boolean dualSidePosition, Content: {response.Content}"));
+            return null;
+        }
+
+        /// <summary>
+        /// Parses the position mode of the account from the answer of the exchange.
+        /// </summary>
+        /// <param name="content">The body of the answer</param>
+        /// <returns>The position mode, or null when the body cannot be parsed or has no boolean dualSidePosition</returns>
+        private static BinancePositionMode? TryParsePositionMode(string content)
+        {
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                return null;
+            }
+
+            try
+            {
+                var contentObject = JObject.Parse(content);
+                if (contentObject["dualSidePosition"]?.Type != JTokenType.Boolean)
+                {
+                    return null;
+                }
+
+                return contentObject.Value<bool>("dualSidePosition")
+                    ? BinancePositionMode.Hedge
+                    : BinancePositionMode.OneWay;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Posts a signed change of an account setting, and reports an answer of the exchange that is not OK as an error.
+        /// </summary>
+        /// <param name="endpoint">The path of the endpoint below <see cref="ApiPrefix"/></param>
+        /// <param name="body">The parameters of the request</param>
+        /// <returns>True if the exchange accepted the change, false otherwise</returns>
+        private bool PostAccountSetting(string endpoint, IDictionary<string, object> body)
+        {
+            var request = new RestRequest($"{ApiPrefix}/{endpoint}", Method.POST);
+
+            var response = ExecuteRestRequestWithSignature(request, body);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                OnMessage(CreateRequestFailedMessage(endpoint, response));
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Creates the error that reports a request to an account endpoint which the exchange did not answer with OK.
+        /// </summary>
+        /// <param name="endpoint">The path of the endpoint below <see cref="ApiPrefix"/></param>
+        /// <param name="response">The answer of the exchange</param>
+        private static BrokerageMessageEvent CreateRequestFailedMessage(string endpoint, IRestResponse response)
+        {
+            return new BrokerageMessageEvent(BrokerageMessageType.Error, (int)response.StatusCode,
+                $"BinanceBrokerage.{endpoint}: request failed: [{(int)response.StatusCode}] {response.StatusDescription}, Content: {response.Content}, ErrorMessage: {response.ErrorMessage}");
         }
 
         /// <summary>
